@@ -45,7 +45,7 @@ Read our [Wiki and FAQ](https://github.com/ajay9634/Ajay-prefix/wiki) for detail
 ## ⚙️ Installation Guide
 
 1.  📦 **Extract:** Unpack `Ajay_Prefix_Pro_v1.9_x64_offline.7z` using ZArchiver or a similar tool.
-2.  ⚙️ **Execute:** Run `Install new Setup with Conf (for wine).cmd` for fast installation by Aotoit Script OR Run `Install old Setup (for wine).bat` for better compatibility by batch script.
+2.  ⚙️ **Execute:** Run `Install new Setup with Conf (for wine).cmd` for fast installation by Autoit Script OR Run `Install old Setup (for wine).bat` for better compatibility by batch script.
 3.  🔄 **Mode Selection:** Choose `Only Start Menu`, `Only Prefix`, or **Both (Recommended)**. (See *Choice Mode Help* below).
 4.  🗂️ **Configure Paths:** Select an **Offline Cache Folder** and a **Save Data Folder**.
 5. ⚙️ **Advanced Redirection:** Under this section, enable all options as recommended.
