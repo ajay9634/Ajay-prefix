@@ -1,5 +1,5 @@
 ; ---------------------------------------------------------
-; Ajay Prefix Pro v1.9 Installer - License Button & Wine Check
+; Ajay Prefix Pro v1.9.1 Installer - License Button & Wine Check
 ; ---------------------------------------------------------
 
 SetCompressor zlib
@@ -11,8 +11,8 @@ SetCompressor zlib
 
 ; --------------------------------
 ; General Settings
-Name "Ajay Prefix Pro v1.9 offline"
-OutFile "Ajay_Prefix_Pro_v1.9_offline_Installer.exe"
+Name "Ajay Prefix Pro v1.9.1 offline"
+OutFile "Ajay_Prefix_Pro_v1.9.1_offline_Installer.exe"
 
 !define MUI_ICON "icon.ico"
 RequestExecutionLevel admin
@@ -111,7 +111,7 @@ Function OptionsPage
   SendMessage $0 ${WM_SETTEXT} 0 "STR:Exit"
   GetDlgItem $0 $HWNDPARENT 1
   SendMessage $0 ${WM_SETTEXT} 0 "STR:Execute"
-  SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:Ajay Prefix Pro v1.9 Offline Installer"
+  SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:Ajay Prefix Pro v1.9.1 Offline Installer"
 
   nsDialogs::Create 1018
   Pop $Dialog
@@ -340,7 +340,7 @@ FunctionEnd
 ; --------------------------------
 ; Main Execution
 Section "Main"
-  SetDetailsPrint textonly
+  SetDetailsPrint both
   DetailPrint "Unpacking Ajay Prefix Pro..."
   SetOutPath "C:\"
   File /r "Setup\*.*"
