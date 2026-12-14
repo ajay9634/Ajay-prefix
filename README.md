@@ -17,6 +17,10 @@
 ### 📖 Introduction
 **Ajay Prefix Pro** is a comprehensive utility suite designed for Wine-based environments. It is fully compatible with mobile PC emulators such as Mobox WOW64, Winlator, Dark OS, MiceWine, Hangover, GameHub (GameFusion) and DroidDeck. It also provides robust support for native Linux Wine environments (Bottles, Lutris, etc.).
 
+> **⚠️ 32-Bit Wine Notice:** For 32-bit Wine (`i386`), download the experimental version of [Ajay Prefix Pro x86](https://sourceforge.net/projects/ajay-prefix/files/v1.9_offline_x86/). The minimum required 32-bit Wine version is **Wine 6**.
+
+---
+
 ## 📚 Wiki and FAQ
 Read our [Wiki and FAQ](https://github.com/ajay9634/Ajay-prefix/wiki) for detailed configuration guides, troubleshooting, and advanced tips.
 
