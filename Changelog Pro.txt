@@ -1,6 +1,17 @@
 # Changelog
 
 ============================================================
+             ## [AJAY PREFIX PRO 1.9.1 RELEASE] - 14 December 2026
+============================================================
+
+- Fixed `Ajay_CommonAppData_Redirection_Manager.ajau3` script
+- Removed unnecessary scripts and old VBS files
+- Removed unneeded DLL and EXE files from 7-Zip and UHARC
+- Updated 7-Zip to the latest `7z26.05-zstd-x64`
+- Repacked the Start Menu for the installer
+- Fixed a bug in the batch script's installation choice
+
+============================================================
              ## [AJAY PREFIX PRO 1.9 RELEASE] - 28 October 2026
 ============================================================
 
