@@ -5,7 +5,7 @@
 ## ⚡ Ajay Prefix Pro
 
 [![Version](https://img.shields.io/badge/Version-1.9_Offline-36BCF7?style=for-the-badge)](https://github.com/ajay9634/Ajay-prefix/releases/tag/v1.9_offline)
-[![Last Update](https://img.shields.io/badge/Last_Update-13_Nov_2026-E3A008?style=for-the-badge)](https://github.com/ajay9634/Ajay-prefix/releases/tag/v1.9_offline)
+[![Last Update](https://img.shields.io/badge/Last_Update-14_Dec_2026-E3A008?style=for-the-badge)](https://github.com/ajay9634/Ajay-prefix/releases/tag/v1.9_offline)
   [![Platform](https://img.shields.io/badge/Platform-PC_Emu_on_Android_|_Linux_Wine-F76D36?style=for-the-badge)](https://github.com/ajay9634/Ajay-prefix)
   [![Discord](https://img.shields.io/badge/Community-Discord-7289DA?style=for-the-badge&logo=discord&logoColor=white)](https://dsc.gg/emuplay0)
 
@@ -33,7 +33,7 @@ Read our [Wiki and FAQ](https://github.com/ajay9634/Ajay-prefix/wiki) for detail
 
 ![Typing SVG](https://readme-typing-svg.herokuapp.com?size=60&pause=2000&color=F76D36&center=true&vCenter=true&width=1000&height=150&lines=✨+What+is+Ajay+Prefix+Pro✨)
 
-### ✅ Ajay Prefix Pro v1.9 (The Last Release)
+### ✅ Ajay Prefix Pro v1.9.1 (The Last Release)
 
 > **Core Functionality:** Game save redirection (`\Ajay_prefix\save_data`) + Start Menu customization + Universal game fixes.
 > 
@@ -44,7 +44,7 @@ Read our [Wiki and FAQ](https://github.com/ajay9634/Ajay-prefix/wiki) for detail
 
 ## ⚙️ Installation Guide
 
-1.  📦 **Extract:** Unpack `Ajay_Prefix_Pro_v1.9_x64_offline.7z` using ZArchiver or a similar tool.
+1.  📦 **Extract:** Unpack `Ajay_Prefix_Pro_v1.9.1_x64_offline.7z` using ZArchiver or a similar tool.
 2.  ⚙️ **Execute:** Run `Install new Setup with Conf (for wine).cmd` for fast installation by Autoit Script OR Run `Install old Setup (for wine).bat` for better compatibility by batch script.
 3.  🔄 **Mode Selection:** Choose `Only Start Menu`, `Only Prefix`, or **Both (Recommended)**. (See *Choice Mode Help* below).
 4.  🗂️ **Configure Paths:** Select an **Offline Cache Folder** and a **Save Data Folder**.
@@ -54,7 +54,7 @@ Read our [Wiki and FAQ](https://github.com/ajay9634/Ajay-prefix/wiki) for detail
 8.  ✔️ **Verify:** Check the installation status via the Start Menu Viewer.
 
 > [!IMPORTANT]
-> **Change user folder name:** If you were using an older than Ajay Prefix v1.7 , after installing the latest Ajay Prefix v1.8 or 1.9 , you must rename the "xuser" folder to "Ajay". This is located in: `Ajay_prefix\save_data\users\`
+> **Change user folder name:** If you were using an older than Ajay Prefix v1.7 , after installing the latest Ajay Prefix v1.8 or 1.9.1 , you must rename the "xuser" folder to "Ajay". This is located in: `Ajay_prefix\save_data\users\`
 
 ---
 
@@ -156,7 +156,7 @@ If you only need to revert registry changes without removing the application:
 
 ## 🔗 Data Synchronization
 
-* **Manual Sync:** Use the **Backup and Restore Tool** to force data migration across different containers. It will not be necessary in Ajay Prefix Pro v1.9, as 99% of save paths are redirected automatically.
+* **Manual Sync:** Use the **Backup and Restore Tool** to force data migration across different containers. It will not be necessary in Ajay Prefix Pro v1.9.1, as 99% of save paths are redirected automatically.
 * **Hybridizer App or Profile Option:** The preferred method for seamless %userprofile% and %public% redirection without manual file movement. It is useful for hardcoded paths; apply it as default.
 
 ---
@@ -172,7 +172,7 @@ If you only need to revert registry changes without removing the application:
 
 ## 📊 Current Status (Archived)
 
-The Ajay Prefix Pro v1.9 Offline version has reached its peak. There is no reason to release any new versions. You can get the latest scripts using the Scripts Updater Tool from SourceForge or by asking in the Emuplay0 Discord server.
+The Ajay Prefix Pro v1.9.1 Offline version has reached its peak. There is no reason to release any new versions. You can get the latest scripts using the Scripts Updater Tool from SourceForge or by asking in the Emuplay0 Discord server.
 
 ---
 
