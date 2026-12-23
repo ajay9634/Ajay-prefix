@@ -68,12 +68,59 @@ Dim $aBackupFiles[6] = [ _
 
 ; Global references for our visible log box and control buttons
 Global $hLogEdit, $btnExport, $btnClose
+Global $bLockedOrFailedDetected = False
 
 ; --- 2. CONFIRMATION DIALOG ---
 Local $iConfirm = MsgBox(4 + 32 + 262144, "Ajay Prefix Pro Uninstaller", _
-    "Please ensure AutoIt and 7-Zip are closed before proceeding." & @CRLF & @CRLF & _
-    "Are you sure you want to uninstall Ajay Prefix Pro and restore system settings?")
+    "Please make sure AutoIt and 7-Zip are closed before proceeding." & @CRLF & @CRLF & _
+    "Are you sure you want to uninstall Ajay Prefix Pro and restore your system settings?")
 If $iConfirm <> 6 Then Exit 
+
+; --- 2B. SEARCH USER & SYSTEM REGISTRY + FOLDER + C: LEFTOVERS BEFORE CHOICE ---
+Local $sAjayHitSummary = ""
+Local $bAjayFoundInReg = _ScanRegistryForAjay($sAjayHitSummary)
+
+Local $sProfileListKey = "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
+Local $sInitProfilesDir = RegRead($sProfileListKey, "ProfilesDirectory")
+Local $sInitPublicDir = RegRead($sProfileListKey, "Public")
+Local $bAjayProfileDetected = False
+
+If $bAjayFoundInReg Or StringInStr($sInitProfilesDir, "Ajay") Or StringInStr($sInitPublicDir, "Ajay") Or _
+   StringInStr(@UserProfileDir, "Ajay") Or StringInStr(@HomeDrive & "\Users\Public", "Ajay") Then
+    $bAjayProfileDetected = True
+EndIf
+
+Local $bMainFolderExists = FileExists($sMainDir) ? True : False
+Local $bLeftFilesFound = _CheckLeftoverFilesOnC($sWinDir, $sProgramData)
+Local $bFilesOnlyModeAvailable = (Not $bAjayProfileDetected) And ($bMainFolderExists Or $bLeftFilesFound)
+
+If $bMainFolderExists And $bAjayProfileDetected Then
+    MsgBox(48 + 262144, "Ajay Prefix Check", "Ajay Prefix and its folder were detected on your system.")
+ElseIf (Not $bAjayProfileDetected) And $bMainFolderExists Then
+    MsgBox(48 + 262144, "Ajay Prefix Check", "No Ajay Prefix registry entries were found, but the AJAY_PREFIX_PRO folder still exists.")
+ElseIf (Not $bAjayProfileDetected) And (Not $bMainFolderExists) And $bLeftFilesFound Then
+    MsgBox(48 + 262144, "Ajay Prefix Check", "Some leftover files from Ajay Prefix were detected on the C: drive.")
+ElseIf (Not $bAjayProfileDetected) And (Not $bMainFolderExists) And (Not $bLeftFilesFound) Then
+    Local $iContinueIfMissing = MsgBox(4 + 64 + 262144, "Ajay Prefix Check", _
+        "Ajay Prefix was not found; it appears to be completely uninstalled." & @CRLF & @CRLF & _
+        "Do you still want to continue?")
+    If $iContinueIfMissing <> 6 Then Exit
+EndIf
+
+; --- 2C. RESTORATION METHOD SELECTION GUI ---
+Local $bAllBackupsExist = True
+Local $sMissingBackups = ""
+Local $iMissingCount = 0
+For $i = 0 To UBound($aBackupFiles) - 1
+    If Not FileExists($sBackupDir & $aBackupFiles[$i]) Then
+        $bAllBackupsExist = False
+        $iMissingCount += 1
+        $sMissingBackups &= "- " & $aBackupFiles[$i] & @CRLF
+    EndIf
+Next
+
+Local $sSelectedMethod = _SelectRestoreMethodGUI($bAllBackupsExist, $sMissingBackups, $iMissingCount, $bFilesOnlyModeAvailable)
+If $sSelectedMethod = "" Then Exit
 
 ; Terminate target processes to prevent file locks
 ProcessClose("autoit3.exe")
@@ -81,7 +128,7 @@ ProcessClose("autoit3_x64.exe")
 ProcessClose("7z.exe")
 
 ; --- CREATE VISIBLE LOG WINDOW WITH EXPORT & CLOSE BUTTONS ---
-Local $hGui = GUICreate("Ajay Uninstaller - Execution Log", 600, 450, -1, -1, BitOR($WS_OVERLAPPEDWINDOW, $WS_VISIBLE))
+Local $hGui = GUICreate("Ajay Prefix Pro Uninstaller - Execution Log", 600, 450, -1, -1, BitOR($WS_OVERLAPPEDWINDOW, $WS_VISIBLE))
 $hLogEdit = GUICtrlCreateEdit("", 10, 10, 580, 345, BitOR($ES_MULTILINE, $ES_AUTOVSCROLL, $ES_READONLY, $WS_VSCROLL))
 GUICtrlSetFont($hLogEdit, 9, 400, 0, "Courier New") 
 
@@ -91,32 +138,161 @@ GUICtrlSetState($btnClose, $GUI_DISABLE) ; Disabled until uninstallation finishe
 
 GUISetState(@SW_SHOW)
 _Log("--> [LOG] Initialization successful. Admin privileges secured.")
+_Log("--> [LOG] Selected restoration method: " & $sSelectedMethod)
+If $bAjayProfileDetected Then
+    _Log("--> [WARNING] Ajay Prefix was detected in the registry or environment. Re-run the uninstaller or use the Fallback Method if locks persist.")
+EndIf
 
-; --- 3. ENVIRONMENT & CONTAINER PROFILE CHECK ---
-Local $sProfileListKey = "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
-Local $bProfileActive = True
+If $sSelectedMethod <> "SKIP_REG_FILES_ONLY" Then
+    ; --- 3. ENVIRONMENT & CONTAINER PROFILE CHECK ---
+    Local $bProfileActive = True
 
-While $bProfileActive
-    Local $sProfilesDir = RegRead($sProfileListKey, "ProfilesDirectory")
-    Local $sPublicDir = RegRead($sProfileListKey, "Public")
+    While $bProfileActive
+        Local $sProfilesDir = RegRead($sProfileListKey, "ProfilesDirectory")
+        Local $sPublicDir = RegRead($sProfileListKey, "Public")
 
-    If StringInStr($sProfilesDir, "Ajay_prefix") Or StringInStr($sPublicDir, "Ajay_prefix") Then
-        _Log("--> [LOG] Active profile locks found matching registry signatures.")
-        _Log("--> [LOG] Executing internal silent complete C-Drive registry restoration...")
-        
-        ExecuteSilentRestoreWithStrictSequence($cDefaultProfiles, $cDefaultPublic)
-        
-        Sleep(2000)
-    Else
-        $bProfileActive = False 
-    EndIf
-WEnd
+        If StringInStr($sProfilesDir, "Ajay_prefix") Or StringInStr($sPublicDir, "Ajay_prefix") Then
+            _Log("--> [LOG] Active profile locks found matching registry signatures.")
+            _Log("--> [LOG] Executing internal silent complete C-Drive registry restoration...")
+            
+            ExecuteSilentRestoreWithStrictSequence($cDefaultProfiles, $cDefaultPublic)
+            
+            Sleep(2000)
+        Else
+            $bProfileActive = False 
+        EndIf
+    WEnd
+Else
+    _Log("--> [LOG] Skipping registry profile checks and restoration (Remove Only Files selected).")
+EndIf
+
+; --- COLLECT TRACKED SYSTEM FILES + ALL 7Z/7-ZIP FILES IN C:\WINDOWS ---
+Func _GetTrackedSystemFiles($sWinPath)
+    Local $aBase[11] = [ _
+        "AjayPrefixConf.txt", "wfm2.exe", "7-zip.chm", "7-zip32.dll", _
+        "lz5.dll", "lz4.dll", "flzma2.dll", "lizard.dll", "brotli.dll", _
+        "Explorer++.exe", "descript.ion" _
+    ]
+    Local $aDocs[3] = ["Licence.txt", "History.txt", "readme.txt"]
+    Local $aExtraTools[1] = ["timeout.exe"]
+    Local $aFiles[1]
+    $aFiles[0] = 0
+
+    For $i = 0 To UBound($aBase) - 1
+        _ArrayAddUnique($aFiles, $aBase[$i])
+    Next
+    For $i = 0 To UBound($aDocs) - 1
+        _ArrayAddUnique($aFiles, $aDocs[$i])
+    Next
+    For $i = 0 To UBound($aExtraTools) - 1
+        _ArrayAddUnique($aFiles, $aExtraTools[$i])
+    Next
+
+    Local $aPatterns[2] = ["7z*.*", "7-zip*.*"]
+    For $p = 0 To UBound($aPatterns) - 1
+        Local $hSearch = FileFindFirstFile($sWinPath & "\" & $aPatterns[$p])
+        If $hSearch <> -1 Then
+            While 1
+                Local $sFound = FileFindNextFile($hSearch)
+                If @error Then ExitLoop
+                If @extended = 1 Then ContinueLoop ; Skip directories
+                _ArrayAddUnique($aFiles, $sFound)
+            WEnd
+            FileClose($hSearch)
+        EndIf
+    Next
+
+    Return $aFiles
+EndFunc
+
+Func _ArrayAddUnique(ByRef $aArr, $sItem)
+    For $i = 1 To $aArr[0]
+        If StringLower($aArr[$i]) = StringLower($sItem) Then Return
+    Next
+    $aArr[0] += 1
+    ReDim $aArr[$aArr[0] + 1]
+    $aArr[$aArr[0]] = $sItem
+EndFunc
+
+; --- CHECK LEFTOVER FILES / FOLDERS ON C: DRIVE ---
+Func _CheckLeftoverFilesOnC($sWinPath, $sProgDataPath)
+    Local $aCheckFiles = _GetTrackedSystemFiles($sWinPath)
+    For $i = 1 To $aCheckFiles[0]
+        If FileExists($sWinPath & "\" & $aCheckFiles[$i]) Then Return True
+    Next
+
+    Local $aDocDirs[6] = [ _
+        $sWinPath, _
+        "C:\AJAY_PREFIX_PRO", _
+        "C:\AJAY_PREFIX_PRO\Ajay_Scripts", _
+        "C:\AJAY_PREFIX_PRO\Ajay_Start_Menu_Pro", _
+        "C:\Program Files (x86)\AutoIt3", _
+        "C:\Program Files\7-Zip" _
+    ]
+    Local $aDocNames[3] = ["Licence.txt", "History.txt", "readme.txt"]
+    For $d = 0 To UBound($aDocDirs) - 1
+        For $f = 0 To UBound($aDocNames) - 1
+            If FileExists($aDocDirs[$d] & "\" & $aDocNames[$f]) Then Return True
+        Next
+    Next
+
+    If FileExists("C:\ProgramData\Microsoft\Windows\Start Menu\Ajay_Start_Menu_Pro_Viewer.lnk") Then Return True
+    If FileExists("C:\Users\" & @UserName & "\AppData\Roaming\Microsoft\Windows\Start Menu\Ajay Start Menu Pro") Then Return True
+    If FileExists("C:\ProgramData\Microsoft\Windows\Start Menu\Ajay Start Menu Pro") Then Return True
+    If FileExists($sProgDataPath & "\Microsoft\Windows\Start Menu\Ajay Start Menu Pro") Then Return True
+
+    Dim $aCheckFolders[8] = [ _
+        $sWinPath & "\Lang", _
+        "C:\temp", _
+        "C:\AJAY_PREFIX_PRO\Ajay_Scripts", _
+        "C:\AJAY_PREFIX_PRO\Ajay_Start_Menu_Pro", _
+        "C:\AJAY_PREFIX_PRO\Steam Apps (Optional)", _
+        "C:\AJAY_PREFIX_PRO\steamapps", _
+        "C:\Program Files (x86)\UHARC CMD", _
+        "C:\Program Files (x86)\AutoIt3" _
+    ]
+    For $i = 0 To UBound($aCheckFolders) - 1
+        If FileExists($aCheckFolders[$i]) Then Return True
+    Next
+
+    Return False
+EndFunc
+
+; --- SEARCH USER & SYSTEM REGISTRY FOR "Ajay" (ONLY BACKUP SHELL FOLDER LOCATIONS) ---
+Func _ScanRegistryForAjay(ByRef $sSummary)
+    Local $bFound = False
+    Local $aKeysToScan[6] = [ _
+        "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", _
+        "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", _
+        "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", _
+        "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", _
+        "HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", _
+        "HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" _
+    ]
+
+    For $i = 0 To UBound($aKeysToScan) - 1
+        Local $sKey = $aKeysToScan[$i]
+        Local $idx = 1
+        While 1
+            Local $sValName = RegEnumVal($sKey, $idx)
+            If @error <> 0 Then ExitLoop
+            Local $sValData = RegRead($sKey, $sValName)
+            If StringInStr($sValName, "Ajay", 0) Or StringInStr($sValData, "Ajay", 0) Then
+                $bFound = True
+                $sSummary &= "- " & $sKey & " [" & $sValName & "] = " & $sValData & @CRLF
+            EndIf
+            $idx += 1
+        WEnd
+    Next
+
+    Return $bFound
+EndFunc
 
 ; --- HELPER FUNCTION FOR STRICT MULTI-KEY REGISTRY VERIFICATION ---
 Func _VerifyRestoredRegistry()
     Local $sPersonal = RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", "Personal")
     Local $sCommonAppData = RegRead("HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", "Common AppData")
-    Local $sWowCommonAppData = RegRead("HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", "Common AppData")
+    Local $sWowCommonAppData = RegRead("HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", "Common AppData")
     
     If StringInStr($sPersonal, "Ajay_prefix") Or $sPersonal = "" Or _
        StringInStr($sCommonAppData, "Ajay_prefix") Or $sCommonAppData = "" Or _
@@ -126,123 +302,207 @@ Func _VerifyRestoredRegistry()
     Return True
 EndFunc
 
-; --- 4. IMPORT REGISTRY BACKUPS & RESTORATION (Controlled via 3+2-second-sleep sequence) ---
-Local $bImportSuccess = True
-Local $bBackupCorrupted = False
-
-For $i = 0 To UBound($aBackupFiles) - 1
-    If Not FileExists($sBackupDir & $aBackupFiles[$i]) Then 
-        _Log("--> [WARNING] Missing backup file asset: " & $aBackupFiles[$i])
-        $bImportSuccess = False
+; --- GUI SELECTOR FOR REG IMPORT VS FALLBACK VS SKIP REGISTRY ---
+Func _SelectRestoreMethodGUI($bShowRegImport, $sMissingList, $iMissingCount, $bShowSkipRegFilesOnly)
+    Local $iMissingBoxHeight = 0
+    If (Not $bShowRegImport) And ($sMissingList <> "") Then
+        $iMissingBoxHeight = ($iMissingCount * 17) + 22
+        If $iMissingBoxHeight < 58 Then $iMissingBoxHeight = 58
+        If $iMissingBoxHeight > 140 Then $iMissingBoxHeight = 140
     EndIf
-Next
 
-If $bImportSuccess Then
-    Local $bBackupRestoredOK = False
-    
-    For $bCycle = 1 To 2
-        _Log("--> [LOG] Registry Backup Restoration Phase " & $bCycle & "...")
-        
-        For $iLoopCount = 1 To 3
-            $bBackupCorrupted = False
+    Local $iBaseHeight = 135
+    If $bShowSkipRegFilesOnly Then $iBaseHeight += 34
+    If $bShowRegImport Then
+        $iBaseHeight += 68
+    Else
+        $iBaseHeight += 76 + $iMissingBoxHeight
+    EndIf
 
-            For $i = 0 To UBound($aBackupFiles) - 1
-                Local $hFile = FileOpen($sBackupDir & $aBackupFiles[$i], 0)
-                If $hFile = -1 Then
-                    $bImportSuccess = False
-                    ContinueLoop
+    Local $hSelGui = GUICreate("Select Registry Restoration Method", 520, $iBaseHeight, -1, -1, BitOR($WS_CAPTION, $WS_POPUP, $WS_SYSMENU))
+    GUICtrlCreateLabel("Choose how to restore your registry settings:", 16, 14, 488, 22)
+    GUICtrlSetFont(-1, 10, 600)
+
+    Local $idRadioReg = 0
+    Local $idRadioFallback = 0
+    Local $idRadioSkipReg = 0
+    Local $iTop = 44
+
+    If $bShowSkipRegFilesOnly Then
+        $idRadioSkipReg = GUICtrlCreateRadio("Skip Registry Restore (Remove Only Files)", 20, $iTop, 480, 26)
+        GUICtrlSetState($idRadioSkipReg, $GUI_CHECKED)
+        $iTop += 34
+    EndIf
+
+    If $bShowRegImport Then
+        $idRadioReg = GUICtrlCreateRadio("Registry Import Method (Restore from the Backup folder .reg files)", 20, $iTop, 480, 26)
+        If Not $bShowSkipRegFilesOnly Then GUICtrlSetState($idRadioReg, $GUI_CHECKED)
+        $iTop += 34
+        $idRadioFallback = GUICtrlCreateRadio("Fallback Method (Force-reset defaults without importing .reg files)", 20, $iTop, 480, 26)
+        $iTop += 44
+    Else
+        GUICtrlCreateLabel("Backup .reg files were not found in " & $sBackupDir & " — the Registry Import Method is hidden.", 20, $iTop, 480, 34)
+        GUICtrlSetColor(-1, 0x993300)
+        $iTop += 40
+        $idRadioFallback = GUICtrlCreateRadio("Fallback Method (Force-reset defaults without importing .reg files)", 20, $iTop, 480, 26)
+        If Not $bShowSkipRegFilesOnly Then GUICtrlSetState($idRadioFallback, $GUI_CHECKED)
+        If $sMissingList <> "" Then
+            $iTop += 34
+            Local $sMissingText = "Missing files (" & $iMissingCount & "):" & @CRLF & StringStripWS($sMissingList, 2)
+            Local $hMissingEdit = GUICtrlCreateEdit($sMissingText, 20, $iTop, 480, $iMissingBoxHeight, BitOR($ES_MULTILINE, $ES_READONLY, $WS_VSCROLL))
+            GUICtrlSetFont($hMissingEdit, 9, 400, 0, "Courier New")
+            $iTop += $iMissingBoxHeight + 12
+        Else
+            $iTop += 12
+        EndIf
+    EndIf
+
+    Local $idBtnContinue = GUICtrlCreateButton("Continue", 270, $iTop, 110, 34)
+    Local $idBtnCancel = GUICtrlCreateButton("Cancel", 390, $iTop, 110, 34)
+
+    GUISetState(@SW_SHOW, $hSelGui)
+
+    Local $sChosen = ""
+    While 1
+        Switch GUIGetMsg()
+            Case $GUI_EVENT_CLOSE, $idBtnCancel
+                ExitLoop
+            Case $idBtnContinue
+                If $bShowSkipRegFilesOnly And BitAND(GUICtrlRead($idRadioSkipReg), $GUI_CHECKED) = $GUI_CHECKED Then
+                    $sChosen = "SKIP_REG_FILES_ONLY"
+                ElseIf $bShowRegImport And BitAND(GUICtrlRead($idRadioReg), $GUI_CHECKED) = $GUI_CHECKED Then
+                    $sChosen = "REG_IMPORT"
+                Else
+                    $sChosen = "FALLBACK"
                 EndIf
-                
-                Local $sCurrentKey = ""
-                While 1
-                    Local $sLine = FileReadLine($hFile)
-                    If @error = -1 Then ExitLoop
-                    
-                    $sLine = StringStripWS($sLine, 3)
-                    If $sLine = "" Or StringLeft($sLine, 1) = ";" Or StringLeft($sLine, 2) = "Win" Then ContinueLoop
-                    
-                    If StringLeft($sLine, 1) = "[" And StringRight($sLine, 1) = "]" Then
-                        $sCurrentKey = StringMid($sLine, 2, StringLen($sLine) - 2)
+                ExitLoop
+        EndSwitch
+    WEnd
+
+    GUIDelete($hSelGui)
+    Return $sChosen
+EndFunc
+
+If $sSelectedMethod <> "SKIP_REG_FILES_ONLY" Then
+    ; --- 4. IMPORT REGISTRY BACKUPS & RESTORATION (Controlled via 3+2-second-sleep sequence) ---
+    Local $bImportSuccess = ($sSelectedMethod = "REG_IMPORT")
+    Local $bBackupCorrupted = False
+
+    For $i = 0 To UBound($aBackupFiles) - 1
+        If Not FileExists($sBackupDir & $aBackupFiles[$i]) Then 
+            _Log("--> [WARNING] Missing backup file asset: " & $aBackupFiles[$i])
+            $bImportSuccess = False
+        EndIf
+    Next
+
+    If $bImportSuccess Then
+        Local $bBackupRestoredOK = False
+        
+        For $bCycle = 1 To 2
+            _Log("--> [LOG] Registry Backup Restoration Phase " & $bCycle & "...")
+            
+            For $iLoopCount = 1 To 3
+                $bBackupCorrupted = False
+
+                For $i = 0 To UBound($aBackupFiles) - 1
+                    Local $hFile = FileOpen($sBackupDir & $aBackupFiles[$i], 0)
+                    If $hFile = -1 Then
+                        $bImportSuccess = False
                         ContinueLoop
                     EndIf
                     
-                    If $sCurrentKey <> "" And StringInStr($sLine, "=") Then
-                        Local $aSplit = StringSplit($sLine, "=", 2)
-                        If UBound($aSplit) < 2 Then ContinueLoop 
+                    Local $sCurrentKey = ""
+                    While 1
+                        Local $sLine = FileReadLine($hFile)
+                        If @error = -1 Then ExitLoop
                         
-                        Local $sValueName = StringReplace($aSplit[0], '"', '')
-                        Local $sValueData = StringReplace($aSplit[1], '"', '')
-                        $sValueData = StringReplace($sValueData, '\\', '\') 
+                        $sLine = StringStripWS($sLine, 3)
+                        If $sLine = "" Or StringLeft($sLine, 1) = ";" Or StringLeft($sLine, 2) = "Win" Then ContinueLoop
                         
-                        If StringInStr($sValueData, "Ajay_prefix") Then
-                            $bBackupCorrupted = True
-                            $bImportSuccess = False
-                            FileClose($hFile)
-                            ExitLoop 2 
+                        If StringLeft($sLine, 1) = "[" And StringRight($sLine, 1) = "]" Then
+                            $sCurrentKey = StringMid($sLine, 2, StringLen($sLine) - 2)
+                            ContinueLoop
                         EndIf
                         
-                        Local $sType = "REG_SZ"
-                        If StringInStr($sValueData, "%") Then $sType = "REG_EXPAND_SZ"
-                        
-                        RegWrite($sCurrentKey, $sValueName, $sType, $sValueData)
-                    EndIf
-                WEnd
-                FileClose($hFile)
+                        If $sCurrentKey <> "" And StringInStr($sLine, "=") Then
+                            Local $aSplit = StringSplit($sLine, "=", 2)
+                            If UBound($aSplit) < 2 Then ContinueLoop 
+                            
+                            Local $sValueName = StringReplace($aSplit[0], '"', '')
+                            Local $sValueData = StringReplace($aSplit[1], '"', '')
+                            $sValueData = StringReplace($sValueData, '\\', '\') 
+                            
+                            If StringInStr($sValueData, "Ajay_prefix") Then
+                                $bBackupCorrupted = True
+                                $bImportSuccess = False
+                                FileClose($hFile)
+                                ExitLoop 2 
+                            EndIf
+                            
+                            Local $sType = "REG_SZ"
+                            If StringInStr($sValueData, "%") Then $sType = "REG_EXPAND_SZ"
+                            
+                            RegWrite($sCurrentKey, $sValueName, $sType, $sValueData)
+                        EndIf
+                    WEnd
+                    FileClose($hFile)
+                Next
+
+                ExecuteSilentRestoreWithStrictSequence($cDefaultProfiles, $cDefaultPublic)
+                
+                If $iLoopCount < 3 Then Sleep(2000)
             Next
 
-            ExecuteSilentRestoreWithStrictSequence($cDefaultProfiles, $cDefaultPublic)
-            
-            If $iLoopCount < 3 Then Sleep(2000)
+            If Not $bBackupCorrupted And _VerifyRestoredRegistry() Then
+                $bBackupRestoredOK = True
+                _Log("--> [SUCCESS] Backup registry restoration verified successfully.")
+                ExitLoop
+            Else
+                _Log("--> [WARNING] Registry verification did not pass after the sequence. Retrying sequence...")
+                Sleep(2000)
+            EndIf
         Next
 
-        If Not $bBackupCorrupted And _VerifyRestoredRegistry() Then
-            $bBackupRestoredOK = True
-            _Log("--> [SUCCESS] Backup registry restoration verified successfully.")
-            ExitLoop
-        Else
-            _Log("--> [WARNING] Registry verification unpassed after sequence. Retrying sequence...")
-            Sleep(2000)
+        If Not $bBackupRestoredOK Then
+            _Log("--> [ALERT] Backup restoration failed after the full sequence. Switching to the fallback force-reset method...")
+            $bImportSuccess = False
         EndIf
-    Next
-
-    If Not $bBackupRestoredOK Then
-        _Log("--> [ALERT] Backup restoration failed after full sequence. Switching to fallback force reset method...")
-        $bImportSuccess = False
     EndIf
-EndIf
 
-; --- 5. FALLBACK METHOD (Strict Sequence) ---
-If Not $bImportSuccess Or $bBackupCorrupted Or Not _VerifyRestoredRegistry() Then
-    Local $bFallbackOK = False
-    
-    For $bCycle = 1 To 2
-        _Log("--> [LOG] Fallback Force Reset Phase " & $bCycle & "...")
+    ; --- 5. FALLBACK METHOD (Strict Sequence) ---
+    If Not $bImportSuccess Or $bBackupCorrupted Or Not _VerifyRestoredRegistry() Then
+        Local $bFallbackOK = False
         
-        For $iFallbackLoop = 1 To 3
-            _ForceResetDefaultsWithStrictSequence()
-            ExecuteSilentRestoreWithStrictSequence($cDefaultProfiles, $cDefaultPublic)
-            If $iFallbackLoop < 3 Then Sleep(2000)
+        For $bCycle = 1 To 2
+            _Log("--> [LOG] Fallback Force Reset Phase " & $bCycle & "...")
+            
+            For $iFallbackLoop = 1 To 3
+                _ForceResetDefaultsWithStrictSequence()
+                ExecuteSilentRestoreWithStrictSequence($cDefaultProfiles, $cDefaultPublic)
+                If $iFallbackLoop < 3 Then Sleep(2000)
+            Next
+
+            If _VerifyRestoredRegistry() Then
+                $bFallbackOK = True
+                _Log("--> [SUCCESS] Fallback force reset verified and succeeded.")
+                ExitLoop
+            Else
+                _Log("--> [WARNING] Fallback verification did not pass. Retrying sequence...")
+                Sleep(2000)
+            EndIf
         Next
 
-        If _VerifyRestoredRegistry() Then
-            $bFallbackOK = True
-            _Log("--> [SUCCESS] Fallback force reset verified and succeeded.")
-            ExitLoop
-        Else
-            _Log("--> [WARNING] Fallback verification unpassed. Retrying sequence...")
-            Sleep(2000)
+        If Not $bFallbackOK Then
+            MsgBox(16, "Critical Error", "Error: Failed to restore the default system registry settings after multiple attempts.")
+            _Log("--> [CRITICAL ERROR] Registry write validation failed completely.")
+            $bLockedOrFailedDetected = True
         EndIf
-    Next
-
-    If Not $bFallbackOK Then
-        MsgBox(16, "Critical Error", "Error: Failed to restore default system registry settings after full attempts.")
-        _Log("--> [CRITICAL ERROR] Registry write validation failed completely.")
     EndIf
 EndIf
 
 ; --- 6. REGISTRY CLEANUP (App Keys with Strict Sequence) ---
-_Log("--> [CLEANUP] Deleting setup specific application keys...")
-Dim $aKeysToDelete[19] = [ _
+_Log("--> [CLEANUP] Deleting setup-specific application keys...")
+Dim $aKeysToDelete[20] = [ _
     "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Launcher.exe", _
     "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Backup.exe", _
     "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Launcher2.exe", _
@@ -261,7 +521,8 @@ Dim $aKeysToDelete[19] = [ _
     "HKCR\txtfile", _
     "HKCU\Software\Explorer++", _
     "HKCR\.ajau3", _
-    "HKCR\AjAutoItScript" _
+    "HKCR\AjAutoItScript", _
+    "HKLM\SYSTEM\ControlSet001\Services\AjService" _
 ]
 
 Local $bRegDeleteSuccess = False
@@ -269,11 +530,32 @@ For $bCycle = 1 To 2
     _Log("--> [CLEANUP] Registry Key Deletion Phase " & $bCycle & "...")
     
     For $iRegLoop = 1 To 3
+        _Log("    [CYCLE " & $bCycle & " - PASS " & $iRegLoop & "] Processing application registry keys...")
         For $i = 0 To UBound($aKeysToDelete) - 1
-            RegDelete($aKeysToDelete[$i])
+            Local $iDelRes = RegDelete($aKeysToDelete[$i])
+            If $iDelRes = 1 Then
+                _Log("    [DELETED] Registry Key: " & $aKeysToDelete[$i])
+            ElseIf $iDelRes = 2 Then
+                _Log("    [FAILED] Could not delete Registry Key (Error " & @error & "): " & $aKeysToDelete[$i])
+                $bLockedOrFailedDetected = True
+            EndIf
         Next
-        RegDelete("HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU", "a")
-        RegDelete("HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU", "MRUList")
+        
+        Local $iDelRunA = RegDelete("HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU", "a")
+        If $iDelRunA = 1 Then
+            _Log("    [DELETED] Registry Value: HKCU\...\RunMRU -> a")
+        ElseIf $iDelRunA = 2 Then
+            _Log("    [FAILED] Could not delete Registry Value (Error " & @error & "): HKCU\...\RunMRU -> a")
+            $bLockedOrFailedDetected = True
+        EndIf
+
+        Local $iDelRunMRU = RegDelete("HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU", "MRUList")
+        If $iDelRunMRU = 1 Then
+            _Log("    [DELETED] Registry Value: HKCU\...\RunMRU -> MRUList")
+        ElseIf $iDelRunMRU = 2 Then
+            _Log("    [FAILED] Could not delete Registry Value (Error " & @error & "): HKCU\...\RunMRU -> MRUList")
+            $bLockedOrFailedDetected = True
+        EndIf
         
         If $iRegLoop < 3 Then Sleep(2000)
     Next
@@ -283,13 +565,15 @@ For $bCycle = 1 To 2
         Local $sCheckVal = RegRead($aKeysToDelete[$i], "")
         If @error = 0 Then 
             $bStillExists = True
+            $bLockedOrFailedDetected = True
+            _Log("    [PERSIST] Registry Key still exists after pass: " & $aKeysToDelete[$i])
             ExitLoop
         EndIf
     Next
 
     If Not $bStillExists Then
         $bRegDeleteSuccess = True
-        _Log("--> [SUCCESS] All application registry keys successfully purged.")
+        _Log("--> [SUCCESS] All application registry keys were purged.")
         ExitLoop
     Else
         _Log("--> [WARNING] Some registry keys still persist. Retrying phase...")
@@ -298,21 +582,17 @@ For $bCycle = 1 To 2
 Next
 
 If Not $bRegDeleteSuccess Then
-    MsgBox(16, "Registry Deletion Error", "Error: Failed to delete target application registry keys after full retry sequence.")
+    MsgBox(16, "Registry Deletion Error", "Error: Failed to delete the target application registry keys after multiple retry attempts.")
     _Log("--> [ERROR] Registry deletion failed completely.")
+    $bLockedOrFailedDetected = True
 EndIf
 
 ; --- 7. DETAILED FILE REMOVAL PROCESS WITH TRACKING ---
 _Log("--> [CLEANUP] Flushing file footprints from system directories...")
-Dim $aFilesToDelete[24] = [ _
-    "AjayPrefixConf.txt", "wfm2.exe", "7za.exe", "7-zip.chm", "7-zip32.dll", _
-    "7-zip.dll", "lz5.dll", "lz4.dll", "flzma2.dll", "lizard.dll", "7zCon.sfx", _
-    "7z.sfx", "7z.exe", "7z1.exe", "7zG.exe", "7zxa.dll", "zstd.dll", "7zFM.exe", _
-    "brotli.dll", "7za.dll", "7z.dll", "Explorer++.exe", "descript.ion", "timeout.exe" _
-]
+Local $aFilesToDelete = _GetTrackedSystemFiles($sWinDir)
 
 Local $sFullPath = ""
-For $i = 0 To UBound($aFilesToDelete) - 1
+For $i = 1 To $aFilesToDelete[0]
     $sFullPath = $sWinDir & "\" & $aFilesToDelete[$i]
     If FileExists($sFullPath) Then
         FileSetAttrib($sFullPath, "-RASH") 
@@ -320,9 +600,28 @@ For $i = 0 To UBound($aFilesToDelete) - 1
             _Log("    [DELETED] File: " & $sFullPath)
         Else
             _Log("    [FAILED] File locked by OS: " & $sFullPath)
+            $bLockedOrFailedDetected = True
         EndIf
-    Else
-        _Log("    [SKIPPED] File not present: " & $aFilesToDelete[$i])
+    EndIf
+Next
+
+; Also remove Licence.txt, History.txt, and readme.txt from common install/tool folders
+Local $aDocTargets[5] = [ _
+    "C:\AJAY_PREFIX_PRO\Licence.txt", _
+    "C:\AJAY_PREFIX_PRO\History.txt", _
+    "C:\AJAY_PREFIX_PRO\readme.txt", _
+    "C:\Program Files (x86)\AutoIt3\Licence.txt", _
+    "C:\Program Files\7-Zip\readme.txt" _
+]
+For $i = 0 To UBound($aDocTargets) - 1
+    If FileExists($aDocTargets[$i]) Then
+        FileSetAttrib($aDocTargets[$i], "-RASH")
+        If FileDelete($aDocTargets[$i]) Then
+            _Log("    [DELETED] File: " & $aDocTargets[$i])
+        Else
+            _Log("    [FAILED] File locked by OS: " & $aDocTargets[$i])
+            $bLockedOrFailedDetected = True
+        EndIf
     EndIf
 Next
 
@@ -345,9 +644,8 @@ If FileExists($sTargetLnk) Then
     Next
     If Not $bShortcutDeleted Then
         _Log("    [CRITICAL] Could not delete shortcut after 3 attempts: " & $sTargetLnk)
+        $bLockedOrFailedDetected = True
     EndIf
-Else
-    _Log("    [SKIPPED] Shortcut not present at fix path: " & $sTargetLnk)
 EndIf
 
 ; --- FORCED START MENU FOLDERS CLEANUP (3 LOCATIONS) ---
@@ -390,9 +688,8 @@ For $i = 0 To UBound($aFoldersToRemove) - 1
             _Log("    [DELETED] Folder: " & $aFoldersToRemove[$i])
         Else
             _Log("    [FAILED] Folder locked: " & $aFoldersToRemove[$i])
+            $bLockedOrFailedDetected = True
         EndIf
-    Else
-        _Log("    [SKIPPED] Folder not present: " & $aFoldersToRemove[$i])
     EndIf
 Next
 
@@ -419,7 +716,8 @@ For $iFolderAttempt = 1 To 5
 Next
 
 If Not $bMainDeleted Then
-    _Log("--> [CRITICAL] Root folder locked. Spawning Wine-compatible batch fallback with native timeout...")
+    $bLockedOrFailedDetected = True
+    _Log("--> [CRITICAL] Root folder is locked. Spawning a Wine-compatible batch fallback with native timeout...")
     Local $sBatchPath = @TempDir & "\AjayPrefixCleanup.bat"
     Local $hBat = FileOpen($sBatchPath, $FO_OVERWRITE)
     If $hBat <> -1 Then
@@ -439,9 +737,10 @@ EndIf
 ; --- POST-CLEANUP CHECK & INSTRUCTION LOG ---
 Sleep(1500)
 If FileExists($sMainDir) Then
-    _Log("--> [INSTRUCTION] Run this uninstaller again to complete wipe that folder.")
+    $bLockedOrFailedDetected = True
+    _Log("--> [INSTRUCTION] Run this uninstaller again to finish wiping that folder.")
 Else
-    _Log("--> [SUCCESS] Root directory C:\AJAY_PREFIX_PRO deleted successfully.")
+    _Log("--> [SUCCESS] Root directory C:\AJAY_PREFIX_PRO was deleted.")
 EndIf
 
 ; --- 8. POST-CLEANUP OPERATIONS & SUCCESS ---
@@ -449,13 +748,19 @@ ProcessClose("autoit3.exe")
 ProcessClose("autoit3_x64.exe")
 ProcessClose("7z.exe")
 
+If $bLockedOrFailedDetected Then
+    _Log("--> [RECOMMENDATION] Locked folders or registry entries were detected. Running the Fallback Method is recommended.")
+    MsgBox(48, "Fallback Recommended", "A locked folder or registry entry was detected during cleanup." & @CRLF & @CRLF & _
+        "We recommend running the uninstaller again and selecting the Fallback Method.")
+EndIf
+
 _Log("--> [SUCCESS] Maintenance window finished cleanly.")
 MsgBox(64, "Success", "Ajay Prefix Pro has been successfully uninstalled.")
 
 ; --- MOVED AJAY_PREFIX HYBRID CHECK TO THE LAST STEP ---
 If StringInStr(@UserProfileDir, "Ajay_prefix") Or StringInStr(@HomeDrive & "\Users\Public", "Ajay_prefix") Then
-    _Log("--> [LOG] Ajay_prefix environment footprint detected on final step.")
-    MsgBox(48, "Ajay Hybridizer", "Ajay_prefix detected in the active environment. Please restart the container to apply changes.")
+    _Log("--> [LOG] Ajay Prefix footprint detected in the active environment on the final step.")
+    MsgBox(48, "Ajay Hybridizer", "Ajay Prefix was detected in the active environment. Please restart the container to apply the changes.")
 EndIf
 
 GUICtrlSetState($btnClose, $GUI_ENABLE)
@@ -464,6 +769,8 @@ While 1
     Switch GUIGetMsg()
         Case $GUI_EVENT_CLOSE, $btnClose
             CleanAndExit()
+        Case $btnExport
+            ExportLogs()
     EndSwitch
 WEnd
 
@@ -484,20 +791,20 @@ EndFunc
 
 ; --- EXPORT LOGS TO TEXT FUNCTION ---
 Func ExportLogs()
-    Local $sFolder = FileSelectFolder("Choose location to save the log file", "", 0, "", $hGui)
+    Local $sFolder = FileSelectFolder("Choose a location to save the log file", "", 0, "", $hGui)
     If @error Then Return
     
     Local $sFilePath = $sFolder & "\Ajay_Uninstaller_Log_" & @YEAR & @MON & @MDAY & "_" & @HOUR & @MIN & @SEC & ".txt"
     Local $hFileOpen = FileOpen($sFilePath, $FO_OVERWRITE)
     
     If $hFileOpen = -1 Then
-        MsgBox(16, "Error", "Failed to create log file at the specified location.")
+        MsgBox(16, "Error", "Failed to create the log file at the specified location.")
         Return
     EndIf
     
     FileWrite($hFileOpen, GUICtrlRead($hLogEdit))
     FileClose($hFileOpen)
-    MsgBox(64, "Export Successful", "Logs successfully saved to:" & @CRLF & $sFilePath)
+    MsgBox(64, "Export Successful", "Logs were saved to:" & @CRLF & $sFilePath)
 EndFunc
 
 ; --- FULL ORIGINAL RESTORE LOGIC WITH STRICT 2-SECOND SLEEP SEQUENCES ---
@@ -533,10 +840,10 @@ Func ExecuteSilentRestoreWithStrictSequence($rootPath, $publicPath)
             RegWrite($node & "\User Shell Folders", "Common Video", "REG_EXPAND_SZ", $cFixedPubVideos)
             RegWrite($node & "\User Shell Folders", "Common Favorites", "REG_EXPAND_SZ", $cFixedPubMusic) 
             
-            RegWrite($node & "\User Shell Folders", "CommonMusic", "REG_EXPAND_SZ", $cFixedPubMusic)
-            RegWrite($node & "\User Shell Folders", "CommonPictures", "REG_EXPAND_SZ", $cFixedPubPictures)
-            RegWrite($node & "\User Shell Folders", "CommonVideos", "REG_EXPAND_SZ", $cFixedPubVideos)
-            RegWrite($node & "\User Shell Folders", "CommonVideo", "REG_EXPAND_SZ", $cFixedPubVideos)
+            RegWrite($node & "\User Shell Folders", "CommonMusic", "REG_SZ", $cFixedPubMusic)
+            RegWrite($node & "\User Shell Folders", "CommonPictures", "REG_SZ", $cFixedPubPictures)
+            RegWrite($node & "\User Shell Folders", "CommonVideos", "REG_SZ", $cFixedPubVideos)
+            RegWrite($node & "\User Shell Folders", "CommonVideo", "REG_SZ", $cFixedPubVideos)
             
             RegWrite($node & "\Shell Folders", "Common Desktop", "REG_SZ", $cFixedPublicDesktop)
             RegWrite($node & "\Shell Folders", "Common Start Menu", "REG_SZ", $cFixedPubStartMenu)
